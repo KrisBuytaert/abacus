@@ -84,9 +84,7 @@ class AbacusBeadCard extends AbacusElement {
           font-size: 0.875rem;
           line-height: 1.3;
           color: var(--color-text-primary);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          overflow-wrap: anywhere;
           flex: 1;
           min-width: 0;
         }
@@ -95,6 +93,13 @@ class AbacusBeadCard extends AbacusElement {
           align-items: center;
           justify-content: space-between;
           gap: var(--spacing-xs);
+        }
+        .card-meta {
+          display: flex;
+          align-items: center;
+          gap: 0.25rem;
+          flex: 1;
+          min-width: 0;
         }
         .labels {
           display: flex;
@@ -192,14 +197,16 @@ class AbacusBeadCard extends AbacusElement {
       <div class="card-wrapper">
         <div class="bead-card${isArchived ? ' bead-card--archived' : ''}${isInProgress ? ' bead-card--in-progress' : ''}">
           <div class="card-header">
-            <span class="bead-id">${beadId}</span>
-            <abacus-priority-badge priority="${priority}"></abacus-priority-badge>
-            <abacus-type-badge type="${type}"></abacus-type-badge>
             <span class="bead-title" title="${escapedTitle}">${escapedTitle}</span>
             ${isArchived ? '<span class="archived-badge">Archived</span>' : ''}
           </div>
           <div class="card-footer">
-            <div class="labels">${labelsHtml}</div>
+            <div class="card-meta">
+              <span class="bead-id">${beadId}</span>
+              <abacus-priority-badge priority="${priority}"></abacus-priority-badge>
+              <abacus-type-badge type="${type}"></abacus-type-badge>
+              <div class="labels">${labelsHtml}</div>
+            </div>
             ${assignee ? `<abacus-avatar-badge name="${this.escapeHtml(assignee)}"></abacus-avatar-badge>` : ''}
           </div>
         </div>
