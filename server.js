@@ -1337,7 +1337,7 @@ function initializeWatchers() {
 }
 
 // Start server
-server.listen(PORT, () => {
+server.listen(PORT, '127.0.0.1', () => {
   const serverUrl = `http://localhost:${PORT}`;
   const urlPadding = ' '.repeat(Math.max(0, 23 - serverUrl.length));
   const configPadding = ' '.repeat(Math.max(0, 37 - CONFIG_DIR.length));
