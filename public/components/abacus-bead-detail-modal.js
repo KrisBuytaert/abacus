@@ -573,7 +573,7 @@ class AbacusBeadDetailModal extends AbacusModal {
     this.shadowRoot.querySelectorAll('.dependency').forEach(dep => {
       dep.addEventListener('click', () => {
         const beadId = dep.dataset.beadId;
-        if (beadId) this.emit('dependency-click', { beadId });
+        if (beadId) this.emit('dependency-click', { beadId, projectId: this._projectId });
       });
     });
 
@@ -582,7 +582,7 @@ class AbacusBeadDetailModal extends AbacusModal {
       const isArchived = (this._bead.labels || []).includes('archived');
       archiveBtn.addEventListener('click', () => {
         const eventName = isArchived ? 'bead-unarchive' : 'bead-archive';
-        this.emit(eventName, { beadId: this._bead.id });
+        this.emit(eventName, { beadId: this._bead.id, projectId: this._projectId });
       });
     }
 
@@ -609,7 +609,7 @@ class AbacusBeadDetailModal extends AbacusModal {
       graphComponent.addEventListener('close-graph', () => this._handleCloseGraph());
       graphComponent.addEventListener('bead-select', (e) => {
         // Forward the bead-select event
-        this.emit('dependency-click', { beadId: e.detail.beadId });
+        this.emit('dependency-click', { beadId: e.detail.beadId, projectId: this._projectId });
       });
     }
   }

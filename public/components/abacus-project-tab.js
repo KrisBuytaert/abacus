@@ -2,7 +2,7 @@ import { AbacusElement } from './base.js';
 
 class AbacusProjectTab extends AbacusElement {
   static get observedAttributes() {
-    return ['project-id', 'name', 'path', 'count', 'active'];
+    return ['project-id', 'name', 'path', 'count', 'active', 'aggregate'];
   }
 
   constructor() {
@@ -57,6 +57,7 @@ class AbacusProjectTab extends AbacusElement {
     const name = this.escapeHtml(this.getAttribute('name') || 'Unnamed Project');
     const count = this.getAttribute('count') || '0';
     const isActive = this.hasAttribute('active');
+    const isAggregate = this.hasAttribute('aggregate');
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -76,6 +77,11 @@ class AbacusProjectTab extends AbacusElement {
         }
         .project-tab:hover {
           background-color: var(--color-bg-tertiary);
+        }
+        .project-tab.aggregate {
+          border-bottom: 1px solid var(--color-border);
+          border-radius: var(--radius-md) var(--radius-md) 0 0;
+          margin-bottom: var(--spacing-sm);
         }
         .project-tab.active {
           background-color: var(--color-accent);
@@ -168,15 +174,17 @@ class AbacusProjectTab extends AbacusElement {
           color: var(--color-danger);
         }
       </style>
-      <div class="project-tab ${isActive ? 'active' : ''}">
+      <div class="project-tab ${isActive ? 'active' : ''} ${isAggregate ? 'aggregate' : ''}">
         <span class="project-name">${name}</span>
         <div class="project-right">
           <span class="project-count">${count}</span>
-          <button class="kebab-btn" aria-label="Project menu">&#8942;</button>
+          ${isAggregate ? '' : '<button class="kebab-btn" aria-label="Project menu">&#8942;</button>'}
         </div>
-        <div class="kebab-menu">
-          <button class="kebab-menu-item kebab-menu-item--danger remove-btn">Remove Project</button>
-        </div>
+        ${isAggregate ? '' : `
+          <div class="kebab-menu">
+            <button class="kebab-menu-item kebab-menu-item--danger remove-btn">Remove Project</button>
+          </div>
+        `}
       </div>
     `;
 
@@ -195,6 +203,11 @@ class AbacusProjectTab extends AbacusElement {
         path: this.getAttribute('path')
       });
     });
+
+    if (isAggregate) {
+      this._removeDocumentClickHandler();
+      return;
+    }
 
     kebabBtn.addEventListener('click', (e) => {
       this._toggleMenu(e);

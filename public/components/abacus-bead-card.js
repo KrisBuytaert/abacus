@@ -5,7 +5,7 @@ import './abacus-avatar-badge.js';
 
 class AbacusBeadCard extends AbacusElement {
   static get observedAttributes() {
-    return ['bead-id', 'title', 'priority', 'type', 'assignee', 'labels', 'status'];
+    return ['bead-id', 'title', 'priority', 'type', 'assignee', 'labels', 'status', 'project-id', 'project-name'];
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -36,6 +36,7 @@ class AbacusBeadCard extends AbacusElement {
     const type = this.getAttribute('type') || 'task';
     const assignee = this.getAttribute('assignee') || '';
     const status = this.getAttribute('status') || 'open';
+    const projectName = this.getAttribute('project-name') || '';
     const labels = this._labels || [];
     const isArchived = labels.includes('archived');
     const isInProgress = status === 'in_progress';
@@ -116,6 +117,16 @@ class AbacusBeadCard extends AbacusElement {
           padding: 0.0625rem 0.25rem;
           border-radius: var(--radius-sm);
           white-space: nowrap;
+        }
+        .bead-project {
+          font-size: 0.625rem;
+          font-weight: 600;
+          color: var(--color-on-accent);
+          background-color: var(--color-accent);
+          padding: 0.0625rem 0.25rem;
+          border-radius: var(--radius-sm);
+          white-space: nowrap;
+          flex-shrink: 0;
         }
         .bead-label-more {
           font-weight: 600;
@@ -202,6 +213,7 @@ class AbacusBeadCard extends AbacusElement {
           </div>
           <div class="card-footer">
             <div class="card-meta">
+              ${projectName ? `<span class="bead-project">${this.escapeHtml(projectName)}</span>` : ''}
               <span class="bead-id">${beadId}</span>
               <abacus-priority-badge priority="${priority}"></abacus-priority-badge>
               <abacus-type-badge type="${type}"></abacus-type-badge>
@@ -221,7 +233,7 @@ class AbacusBeadCard extends AbacusElement {
     this.shadowRoot.querySelector('.bead-card').addEventListener('click', (e) => {
       // Don't trigger bead-select if clicking unarchive button
       if (e.target.closest('.unarchive-btn')) return;
-      this.emit('bead-select', { beadId: this.getAttribute('bead-id') });
+      this.emit('bead-select', { beadId: this.getAttribute('bead-id'), projectId: this.getAttribute('project-id') });
     });
 
     // Handle unarchive button click
@@ -229,7 +241,7 @@ class AbacusBeadCard extends AbacusElement {
     if (unarchiveBtn) {
       unarchiveBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.emit('bead-unarchive', { beadId: this.getAttribute('bead-id') });
+        this.emit('bead-unarchive', { beadId: this.getAttribute('bead-id'), projectId: this.getAttribute('project-id') });
       });
     }
   }

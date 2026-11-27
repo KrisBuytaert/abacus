@@ -36,8 +36,52 @@ const state = {
   },
   sortPreferences: {},      // { [projectId]: sortKey }
   showArchivedPreferences: {}, // { [projectId]: boolean }
-  toast: null                // { message: string, beadId: string, action: 'archive' | 'unarchive' }
+  toast: null                // { message: string, beadId: string, projectId: number, action: 'archive' | 'unarchive' }
 };
+
+// Pseudo-project that aggregates beads from every registered project
+const ALL_PROJECTS_ID = 'all';
+
+function isAllProjectsView() {
+  return state.currentProject?.id === ALL_PROJECTS_ID;
+}
+
+/**
+ * Tag beads with their owning project so they can be told apart in the all-projects view
+ * @param {Array} beads - Array of bead objects
+ * @param {Object} project - Project the beads belong to
+ * @returns {Array} Tagged beads
+ */
+function tagBeads(beads, project) {
+  return beads.map(bead => ({
+    ...bead,
+    projectId: project.id,
+    projectName: project.name,
+    projectPath: project.path
+  }));
+}
+
+/**
+ * Resolve the real project ID for a bead event (event detail wins, else current project)
+ * @param {Object} detail - Event detail with optional projectId
+ * @returns {number} Project ID
+ */
+function resolveProjectId(detail) {
+  if (detail.projectId && detail.projectId !== ALL_PROJECTS_ID) {
+    return parseInt(detail.projectId);
+  }
+  return state.currentProject.id;
+}
+
+/**
+ * Find a bead in state, scoped to its project when beads span multiple projects
+ * @param {string} beadId - Bead ID
+ * @param {number} projectId - Project ID
+ * @returns {Object|undefined} The bead
+ */
+function findBead(beadId, projectId) {
+  return state.beads.find(b => b.id === beadId && (b.projectId === undefined || b.projectId === projectId));
+}
 
 // ============================================
 // Sort Comparators
@@ -185,9 +229,9 @@ function showError(message) {
   alert(message);
 }
 
-function showToast(message, beadId, action) {
+function showToast(message, beadId, projectId, action) {
   hideToast();
-  state.toast = { message, beadId, action };
+  state.toast = { message, beadId, projectId, action };
 
   const toast = document.createElement('abacus-toast');
   toast.setAttribute('message', message);
@@ -222,6 +266,18 @@ function renderProjectList() {
 
   // Clear existing content
   sidebar.innerHTML = '';
+
+  if (state.projects.length > 1) {
+    const allTab = document.createElement('abacus-project-tab');
+    allTab.setAttribute('project-id', ALL_PROJECTS_ID);
+    allTab.setAttribute('name', 'All Projects');
+    allTab.setAttribute('count', state.projects.reduce((sum, p) => sum + (p.beadCount || 0), 0));
+    allTab.setAttribute('aggregate', '');
+    if (isAllProjectsView()) {
+      allTab.setAttribute('active', '');
+    }
+    sidebar.appendChild(allTab);
+  }
 
   state.projects.forEach(project => {
     const tab = document.createElement('abacus-project-tab');
@@ -270,7 +326,7 @@ function updateKanbanBoard() {
 // ============================================
 async function handleProjectSelect(event) {
   const { projectId, name, path } = event.detail;
-  const id = parseInt(projectId);
+  const id = projectId === ALL_PROJECTS_ID ? ALL_PROJECTS_ID : parseInt(projectId);
   
   state.currentProject = { id, name, path };
   
@@ -282,8 +338,24 @@ async function handleProjectSelect(event) {
   updateKanbanBoard();
   
   try {
-    const data = await api.getBeads(id);
-    state.beads = data.beads || [];
+    if (id === ALL_PROJECTS_ID) {
+      const results = await Promise.all(state.projects.map(async project => {
+        try {
+          const data = await api.getBeads(project.id);
+          return tagBeads(data.beads || [], project);
+        } catch (error) {
+          console.error(`Failed to fetch beads for ${project.name}:`, error);
+          return [];
+        }
+      }));
+      // Bail if the user switched projects while we were loading
+      if (!isAllProjectsView()) return;
+      state.beads = results.flat();
+    } else {
+      const data = await api.getBeads(id);
+      if (state.currentProject?.id !== id) return;
+      state.beads = data.beads || [];
+    }
   } catch (error) {
     console.error('Failed to fetch beads:', error);
     showError('Failed to load beads for this project');
@@ -359,6 +431,13 @@ async function handleRemoveProjectConfirm() {
     if (state.currentProject && state.currentProject.id === projectToRemove.id) {
       state.currentProject = null;
       state.beads = [];
+    } else if (isAllProjectsView()) {
+      if (state.projects.length > 1) {
+        state.beads = state.beads.filter(b => b.projectId !== projectToRemove.id);
+      } else {
+        state.currentProject = null;
+        state.beads = [];
+      }
     }
 
     projectToRemove = null;
@@ -377,8 +456,8 @@ async function handleRemoveProjectConfirm() {
 }
 
 function handleBeadSelect(event) {
-  const { beadId } = event.detail;
-  const bead = state.beads.find(b => b.id === beadId);
+  const projectId = resolveProjectId(event.detail);
+  const bead = findBead(event.detail.beadId, projectId);
 
   if (bead) {
     // Enrich dependencies with target bead status for display
@@ -386,19 +465,19 @@ function handleBeadSelect(event) {
       ...bead,
       dependencies: (bead.dependencies || []).map(dep => ({
         ...dep,
-        targetStatus: state.beads.find(b => b.id === dep.target)?.status || 'unknown'
+        targetStatus: findBead(dep.target, projectId)?.status || 'unknown'
       }))
     };
     const modal = document.getElementById('bead-detail-modal');
-    modal.setAttribute('project-id', state.currentProject.id);
+    modal.setAttribute('project-id', projectId);
     modal.setAttribute('bead', JSON.stringify(enrichedBead));
     modal.setAttribute('open', '');
   }
 }
 
 function handleDependencyClick(event) {
-  const { beadId } = event.detail;
-  const bead = state.beads.find(b => b.id === beadId);
+  const projectId = resolveProjectId(event.detail);
+  const bead = findBead(event.detail.beadId, projectId);
 
   if (bead) {
     // Enrich dependencies with target bead status for display
@@ -406,11 +485,11 @@ function handleDependencyClick(event) {
       ...bead,
       dependencies: (bead.dependencies || []).map(dep => ({
         ...dep,
-        targetStatus: state.beads.find(b => b.id === dep.target)?.status || 'unknown'
+        targetStatus: findBead(dep.target, projectId)?.status || 'unknown'
       }))
     };
     const modal = document.getElementById('bead-detail-modal');
-    modal.setAttribute('project-id', state.currentProject.id);
+    modal.setAttribute('project-id', projectId);
     modal.setAttribute('bead', JSON.stringify(enrichedBead));
   }
 }
@@ -448,9 +527,10 @@ async function handleBeadArchive(event) {
   if (!state.currentProject) return;
 
   const { beadId } = event.detail;
+  const projectId = resolveProjectId(event.detail);
   try {
-    await api.addLabel(state.currentProject.id, beadId, 'archived');
-    showToast('Bead archived', beadId, 'archive');
+    await api.addLabel(projectId, beadId, 'archived');
+    showToast('Bead archived', beadId, projectId, 'archive');
 
     // Close modal if open
     const modal = document.getElementById('bead-detail-modal');
@@ -467,9 +547,10 @@ async function handleBeadUnarchive(event) {
   if (!state.currentProject) return;
 
   const { beadId } = event.detail;
+  const projectId = resolveProjectId(event.detail);
   try {
-    await api.removeLabel(state.currentProject.id, beadId, 'archived');
-    showToast('Bead unarchived', beadId, 'unarchive');
+    await api.removeLabel(projectId, beadId, 'archived');
+    showToast('Bead unarchived', beadId, projectId, 'unarchive');
   } catch (error) {
     console.error('Failed to unarchive bead:', error);
     showError('Failed to unarchive bead');
@@ -483,14 +564,14 @@ function handleToastDismiss() {
 async function handleToastUndo() {
   if (!state.toast || !state.currentProject) return;
 
-  const { beadId, action } = state.toast;
+  const { beadId, projectId, action } = state.toast;
   hideToast();
 
   try {
     if (action === 'archive') {
-      await api.removeLabel(state.currentProject.id, beadId, 'archived');
+      await api.removeLabel(projectId, beadId, 'archived');
     } else {
-      await api.addLabel(state.currentProject.id, beadId, 'archived');
+      await api.addLabel(projectId, beadId, 'archived');
     }
   } catch (error) {
     console.error('Failed to undo action:', error);
@@ -526,20 +607,31 @@ function initSSE() {
       }
 
       if (data.type === 'update' && state.currentProject) {
-        // Check if this update is for the current project
-        if (data.project === state.currentProject.path) {
+        const projectIndex = state.projects.findIndex(p => p.path === data.project);
+
+        if (isAllProjectsView()) {
+          // Swap in the updated project's beads, keep everyone else's
+          if (projectIndex !== -1) {
+            const project = state.projects[projectIndex];
+            state.beads = [
+              ...state.beads.filter(b => b.projectPath !== data.project),
+              ...tagBeads(data.beads || [], project)
+            ];
+            project.beadCount = (data.beads || []).length;
+            updateKanbanBoard();
+            renderProjectList();
+          }
+        } else if (data.project === state.currentProject.path) {
           state.beads = data.beads || [];
           updateKanbanBoard();
 
           // Update bead count in sidebar
-          const projectIndex = state.projects.findIndex(p => p.id === state.currentProject.id);
           if (projectIndex !== -1) {
             state.projects[projectIndex].beadCount = state.beads.length;
             renderProjectList();
           }
         } else {
           // Update the project count in state if it's another project
-          const projectIndex = state.projects.findIndex(p => p.path === data.project);
           if (projectIndex !== -1) {
             state.projects[projectIndex].beadCount = data.beads.length;
             renderProjectList();

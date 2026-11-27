@@ -41,9 +41,14 @@ class AbacusKanbanBoard extends AbacusElement {
     this.shadowRoot.querySelectorAll('abacus-bead-card').forEach(card => {
       const beadId = card.getAttribute('bead-id');
       if (beadId) {
-        this._cardPositions.set(beadId, card.getBoundingClientRect());
+        this._cardPositions.set(this._cardKey(card), card.getBoundingClientRect());
       }
     });
+  }
+
+  // Bead IDs are only unique within a project, so key by both in the all-projects view
+  _cardKey(card) {
+    return `${card.getAttribute('project-id') || ''}:${card.getAttribute('bead-id')}`;
   }
 
   _animateMovement() {
@@ -53,8 +58,7 @@ class AbacusKanbanBoard extends AbacusElement {
     }
 
     this.shadowRoot.querySelectorAll('abacus-bead-card').forEach(card => {
-      const beadId = card.getAttribute('bead-id');
-      const oldRect = this._cardPositions.get(beadId);
+      const oldRect = this._cardPositions.get(this._cardKey(card));
       if (!oldRect) return;
 
       const newRect = card.getBoundingClientRect();
@@ -179,6 +183,8 @@ class AbacusKanbanBoard extends AbacusElement {
                 priority="${bead.priority ?? 2}"
                 type="${bead.type || 'task'}"
                 status="${bead.status || 'open'}"
+                ${bead.projectId ? `project-id="${this.escapeHtml(String(bead.projectId))}"` : ''}
+                ${bead.projectName ? `project-name="${this.escapeHtml(bead.projectName)}"` : ''}
                 ${bead.assignee ? `assignee="${this.escapeHtml(bead.assignee)}"` : ''}
                 labels='${JSON.stringify(bead.labels || [])}'>
               </abacus-bead-card>
