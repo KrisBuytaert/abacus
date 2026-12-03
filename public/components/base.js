@@ -76,3 +76,13 @@ export class AbacusElement extends HTMLElement {
     }
   }
 }
+
+/**
+ * Find the waiting label on a bead: "waiting" or "waiting:<who>"
+ * Waiting beads are started but parked on a third party, so they don't count as active WIP.
+ * @param {Array} labels - Bead labels
+ * @returns {string|undefined} The waiting label, if any
+ */
+export function getWaitingLabel(labels) {
+  return (labels || []).find(l => l === 'waiting' || l.startsWith('waiting:'));
+}

@@ -2,7 +2,7 @@ import { AbacusElement } from './base.js';
 
 class AbacusKanbanColumn extends AbacusElement {
   static get observedAttributes() {
-    return ['status', 'count'];
+    return ['status', 'count', 'waiting-count', 'collapsible', 'collapsed'];
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -14,6 +14,7 @@ class AbacusKanbanColumn extends AbacusElement {
       'open': 'Open',
       'in_progress': 'In Progress',
       'blocked': 'Blocked',
+      'deferred': 'Deferred',
       'closed': 'Closed'
     };
     return statusMap[status] || status;
@@ -22,6 +23,9 @@ class AbacusKanbanColumn extends AbacusElement {
   render() {
     const status = this.getAttribute('status') || 'open';
     const count = this.getAttribute('count') || '0';
+    const waitingCount = parseInt(this.getAttribute('waiting-count') || '0');
+    const collapsible = this.hasAttribute('collapsible');
+    const collapsed = collapsible && this.hasAttribute('collapsed');
     
     this.shadowRoot.innerHTML = `
       <style>
@@ -49,6 +53,44 @@ class AbacusKanbanColumn extends AbacusElement {
           color: var(--color-text-secondary);
           margin: 0;
         }
+        .column-header--toggle {
+          cursor: pointer;
+          user-select: none;
+        }
+        .column-header--toggle:hover h3 {
+          color: var(--color-text-primary);
+        }
+        .toggle-icon {
+          font-size: 0.75rem;
+          margin-right: var(--spacing-xs);
+        }
+        .column-header {
+          flex-wrap: wrap;
+          row-gap: 0.125rem;
+        }
+        .column-header h3 {
+          white-space: nowrap;
+        }
+        .waiting-count {
+          flex-basis: 100%;
+          font-size: 0.6875rem;
+          color: var(--color-text-muted);
+        }
+        /* Collapsed: narrow vertical strip */
+        :host([collapsed]) .column-header {
+          flex-direction: column;
+          justify-content: flex-start;
+          gap: var(--spacing-sm);
+          height: 100%;
+          border-bottom: none;
+          padding: var(--spacing-md) var(--spacing-xs);
+        }
+        :host([collapsed]) .column-header h3 {
+          writing-mode: vertical-rl;
+        }
+        :host([collapsed]) .column-cards {
+          display: none;
+        }
         .bead-count {
           background-color: var(--color-bg-tertiary);
           color: var(--color-text-secondary);
@@ -74,15 +116,29 @@ class AbacusKanbanColumn extends AbacusElement {
           margin-bottom: var(--spacing-sm);
         }
       </style>
-      <div class="column-header">
-        <h3>${this._formatStatus(status)}</h3>
+      <div class="column-header${collapsible ? ' column-header--toggle' : ''}"
+           ${collapsible ? `role="button" tabindex="0" aria-expanded="${!collapsed}"` : ''}>
+        <h3>${collapsible ? `<span class="toggle-icon">${collapsed ? '▸' : '▾'}</span>` : ''}${this._formatStatus(status)}</h3>
         <span class="bead-count">${count}</span>
+        ${waitingCount > 0 && !collapsed ? `<span class="waiting-count" title="Waiting on others, not counted as active WIP">${count - waitingCount} active · ${waitingCount} waiting</span>` : ''}
       </div>
       <div class="column-cards">
         <slot></slot>
       </div>
     `;
     
+    if (collapsible) {
+      const header = this.shadowRoot.querySelector('.column-header');
+      const toggle = () => this.emit('column-toggle', { status });
+      header.addEventListener('click', toggle);
+      header.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggle();
+        }
+      });
+    }
+
     // Check for empty state after slot assignment
     requestAnimationFrame(() => {
       const slot = this.shadowRoot?.querySelector('slot');

@@ -1,4 +1,5 @@
 import { AbacusModal } from './abacus-modal.js';
+import { getWaitingLabel } from './base.js';
 import './abacus-dependency-graph.js';
 
 class AbacusBeadDetailModal extends AbacusModal {
@@ -527,6 +528,8 @@ class AbacusBeadDetailModal extends AbacusModal {
     const isArchived = (this._bead.labels || []).includes('archived');
     const buttonText = isArchived ? 'Unarchive' : 'Archive';
     const buttonClass = isArchived ? 'unarchive-btn' : 'archive-btn';
+    const waitingLabel = getWaitingLabel(this._bead.labels);
+    const canWait = this._bead.status !== 'closed';
 
     return `
       <style>
@@ -535,7 +538,7 @@ class AbacusBeadDetailModal extends AbacusModal {
           justify-content: flex-end;
           gap: var(--spacing-sm);
         }
-        .archive-btn, .unarchive-btn {
+        .archive-btn, .unarchive-btn, .waiting-btn {
           padding: var(--spacing-xs) var(--spacing-md);
           border-radius: var(--radius-sm);
           font-size: 0.875rem;
@@ -544,11 +547,11 @@ class AbacusBeadDetailModal extends AbacusModal {
           transition: all var(--transition-fast);
           border: 1px solid var(--color-border);
         }
-        .archive-btn {
+        .archive-btn, .waiting-btn {
           background-color: var(--color-bg-tertiary);
           color: var(--color-text-secondary);
         }
-        .archive-btn:hover {
+        .archive-btn:hover, .waiting-btn:hover {
           background-color: var(--color-bg-secondary);
           color: var(--color-text-primary);
         }
@@ -562,6 +565,12 @@ class AbacusBeadDetailModal extends AbacusModal {
         }
       </style>
       <div class="modal-footer-content">
+        ${canWait ? `
+          <button class="waiting-btn" id="waiting-action-btn"
+            title="${waitingLabel ? 'Back to active work' : 'Parked on a third party: not counted as active WIP'}">
+            ${waitingLabel ? 'Resume (clear waiting)' : '⏳ Mark waiting'}
+          </button>
+        ` : ''}
         <button class="${buttonClass}" id="archive-action-btn">${buttonText}</button>
       </div>
     `;
@@ -583,6 +592,25 @@ class AbacusBeadDetailModal extends AbacusModal {
       archiveBtn.addEventListener('click', () => {
         const eventName = isArchived ? 'bead-unarchive' : 'bead-archive';
         this.emit(eventName, { beadId: this._bead.id, projectId: this._projectId });
+      });
+    }
+
+    const waitingBtn = this.shadowRoot.querySelector('#waiting-action-btn');
+    if (waitingBtn && this._bead) {
+      waitingBtn.addEventListener('click', () => {
+        const waitingLabel = getWaitingLabel(this._bead.labels);
+        if (waitingLabel) {
+          this.emit('bead-unwaiting', { beadId: this._bead.id, projectId: this._projectId, label: waitingLabel });
+          return;
+        }
+        const who = window.prompt('Waiting on whom? (optional, e.g. upstream, vendor)', '');
+        if (who === null) return;
+        const slug = who.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+        this.emit('bead-waiting', {
+          beadId: this._bead.id,
+          projectId: this._projectId,
+          label: slug ? `waiting:${slug}` : 'waiting'
+        });
       });
     }
 

@@ -557,6 +557,40 @@ async function handleBeadUnarchive(event) {
   }
 }
 
+/**
+ * Add or remove a waiting label, then refresh the open detail modal with the new labels
+ * @param {Object} detail - Event detail: beadId, projectId, label
+ * @param {boolean} waiting - true to mark waiting, false to resume
+ */
+async function setBeadWaiting(detail, waiting) {
+  if (!state.currentProject) return;
+
+  const { beadId, label } = detail;
+  const projectId = resolveProjectId(detail);
+  try {
+    const data = waiting
+      ? await api.addLabel(projectId, beadId, label)
+      : await api.removeLabel(projectId, beadId, label);
+
+    const modal = document.getElementById('bead-detail-modal');
+    if (modal.hasAttribute('open')) {
+      const current = JSON.parse(modal.getAttribute('bead') || '{}');
+      modal.setAttribute('bead', JSON.stringify({ ...current, labels: data.labels }));
+    }
+  } catch (error) {
+    console.error('Failed to update waiting label:', error);
+    showError(waiting ? 'Failed to mark bead as waiting' : 'Failed to clear waiting');
+  }
+}
+
+function handleBeadWaiting(event) {
+  return setBeadWaiting(event.detail, true);
+}
+
+function handleBeadUnwaiting(event) {
+  return setBeadWaiting(event.detail, false);
+}
+
 function handleToastDismiss() {
   hideToast();
 }
@@ -687,6 +721,8 @@ async function init() {
   document.addEventListener('archived-toggle', handleArchivedToggle);
   document.addEventListener('bead-archive', handleBeadArchive);
   document.addEventListener('bead-unarchive', handleBeadUnarchive);
+  document.addEventListener('bead-waiting', handleBeadWaiting);
+  document.addEventListener('bead-unwaiting', handleBeadUnwaiting);
   document.addEventListener('toast-dismiss', handleToastDismiss);
   document.addEventListener('toast-undo', handleToastUndo);
 

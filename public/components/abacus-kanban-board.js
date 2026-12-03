@@ -1,4 +1,4 @@
-import { AbacusElement } from './base.js';
+import { AbacusElement, getWaitingLabel } from './base.js';
 import './abacus-kanban-column.js';
 import './abacus-bead-card.js';
 import './abacus-sort-dropdown.js';
@@ -13,6 +13,31 @@ class AbacusKanbanBoard extends AbacusElement {
     this._beads = [];
     this._projectId = null;
     this._cardPositions = new Map();
+    this._collapsed = this._loadCollapsed();
+  }
+
+  _loadCollapsed() {
+    try {
+      const saved = localStorage.getItem('abacus-collapsed-columns');
+      // Deferred starts collapsed: it's parked work, not something to scan daily
+      return new Set(saved ? JSON.parse(saved) : ['deferred']);
+    } catch (e) {
+      return new Set(['deferred']);
+    }
+  }
+
+  _toggleColumn(status) {
+    if (this._collapsed.has(status)) {
+      this._collapsed.delete(status);
+    } else {
+      this._collapsed.add(status);
+    }
+    try {
+      localStorage.setItem('abacus-collapsed-columns', JSON.stringify([...this._collapsed]));
+    } catch (e) {
+      // Ignore storage errors
+    }
+    this.render();
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -102,13 +127,13 @@ class AbacusKanbanBoard extends AbacusElement {
       open: [],
       in_progress: [],
       blocked: [],
+      deferred: [],
       closed: []
     };
     this._beads.forEach(bead => {
       const status = bead.status || 'open';
-      if (groups[status]) {
-        groups[status].push(bead);
-      }
+      // Unknown statuses land in Open rather than vanishing from the board
+      (groups[status] || groups.open).push(bead);
     });
     return groups;
   }
@@ -121,11 +146,45 @@ class AbacusKanbanBoard extends AbacusElement {
     `;
   }
 
+  _renderCard(bead) {
+    return `
+      <abacus-bead-card
+        bead-id="${this.escapeHtml(bead.id)}"
+        title="${this.escapeHtml(bead.title)}"
+        priority="${bead.priority ?? 2}"
+        type="${bead.type || 'task'}"
+        status="${bead.status || 'open'}"
+        ${bead.projectId ? `project-id="${this.escapeHtml(String(bead.projectId))}"` : ''}
+        ${bead.projectName ? `project-name="${this.escapeHtml(bead.projectName)}"` : ''}
+        ${bead.assignee ? `assignee="${this.escapeHtml(bead.assignee)}"` : ''}
+        labels='${JSON.stringify(bead.labels || [])}'>
+      </abacus-bead-card>
+    `;
+  }
+
+  _renderColumnCards(status, beads) {
+    if (status !== 'in_progress') {
+      return beads.map(bead => this._renderCard(bead)).join('');
+    }
+    // Active work first, then beads parked on third parties in their own lane
+    const active = beads.filter(b => !getWaitingLabel(b.labels));
+    const waiting = beads.filter(b => getWaitingLabel(b.labels));
+    return active.map(bead => this._renderCard(bead)).join('') +
+      (waiting.length > 0
+        ? `<div class="waiting-divider"><span>⏳ Waiting · ${waiting.length}</span></div>` +
+          waiting.map(bead => this._renderCard(bead)).join('')
+        : '');
+  }
+
   render() {
     const isLoading = this.hasAttribute('loading');
     const groups = this._groupBeadsByStatus();
 
-    const statuses = ['open', 'in_progress', 'blocked', 'closed'];
+    const statuses = ['open', 'in_progress', 'blocked', 'deferred', 'closed'];
+    const collapsible = new Set(['deferred']);
+    const isCollapsed = status => collapsible.has(status) && this._collapsed.has(status);
+    const gridColumns = statuses.map(s => isCollapsed(s) ? '2.75rem' : 'minmax(0, 1fr)').join(' ');
+    const waitingCount = groups.in_progress.filter(b => getWaitingLabel(b.labels)).length;
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -142,10 +201,27 @@ class AbacusKanbanBoard extends AbacusElement {
         }
         .kanban-columns {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: ${gridColumns};
           gap: var(--spacing-md);
           flex: 1;
           min-height: 0;
+        }
+        .waiting-divider {
+          display: flex;
+          align-items: center;
+          gap: var(--spacing-sm);
+          margin: var(--spacing-md) 0 var(--spacing-sm);
+          font-size: 0.6875rem;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--color-text-muted);
+        }
+        .waiting-divider::before,
+        .waiting-divider::after {
+          content: '';
+          flex: 1;
+          border-top: 1px dashed var(--color-border);
         }
         .skeleton {
           background: linear-gradient(90deg, var(--color-bg-tertiary) 25%, var(--color-border) 37%, var(--color-bg-tertiary) 63%);
@@ -175,24 +251,22 @@ class AbacusKanbanBoard extends AbacusElement {
       ` : ''}
       <div class="kanban-columns">
         ${statuses.map(status => `
-          <abacus-kanban-column status="${status}" count="${groups[status].length}">
-            ${isLoading ? this._renderSkeletonCards() : groups[status].map(bead => `
-              <abacus-bead-card
-                bead-id="${this.escapeHtml(bead.id)}"
-                title="${this.escapeHtml(bead.title)}"
-                priority="${bead.priority ?? 2}"
-                type="${bead.type || 'task'}"
-                status="${bead.status || 'open'}"
-                ${bead.projectId ? `project-id="${this.escapeHtml(String(bead.projectId))}"` : ''}
-                ${bead.projectName ? `project-name="${this.escapeHtml(bead.projectName)}"` : ''}
-                ${bead.assignee ? `assignee="${this.escapeHtml(bead.assignee)}"` : ''}
-                labels='${JSON.stringify(bead.labels || [])}'>
-              </abacus-bead-card>
-            `).join('')}
+          <abacus-kanban-column status="${status}" count="${groups[status].length}"
+            ${status === 'in_progress' ? `waiting-count="${waitingCount}"` : ''}
+            ${collapsible.has(status) ? 'collapsible' : ''}
+            ${isCollapsed(status) ? 'collapsed' : ''}>
+            ${isLoading ? this._renderSkeletonCards() : isCollapsed(status) ? '' : this._renderColumnCards(status, groups[status])}
           </abacus-kanban-column>
         `).join('')}
       </div>
     `;
+
+    this.shadowRoot.querySelectorAll('abacus-kanban-column[collapsible]').forEach(column => {
+      column.addEventListener('column-toggle', (e) => {
+        e.stopPropagation();
+        this._toggleColumn(e.detail.status);
+      });
+    });
   }
 }
 
