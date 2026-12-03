@@ -1,4 +1,4 @@
-import { AbacusElement, getWaitingLabel } from './base.js';
+import { AbacusElement, getWaitingLabel, needsInput, NEEDS_INPUT_LABEL } from './base.js';
 import './abacus-priority-badge.js';
 import './abacus-type-badge.js';
 import './abacus-avatar-badge.js';
@@ -42,10 +42,11 @@ class AbacusBeadCard extends AbacusElement {
     const waitingLabel = getWaitingLabel(labels);
     const waitingOn = waitingLabel?.startsWith('waiting:') ? waitingLabel.slice('waiting:'.length) : '';
     const idleDays = parseInt(this.getAttribute('idle-days') || '0');
+    const isNeedsInput = needsInput(labels);
     const isInProgress = status === 'in_progress' && !waitingLabel && !idleDays;
 
     // Compact labels: show first 2 + "+N more" (archived and waiting have their own badges)
-    const displayLabels = labels.filter(l => l !== 'archived' && l !== waitingLabel);
+    const displayLabels = labels.filter(l => l !== 'archived' && l !== waitingLabel && l !== NEEDS_INPUT_LABEL);
     const visibleLabels = displayLabels.slice(0, 2);
     const extraCount = displayLabels.length - 2;
     const labelsHtml = visibleLabels.length > 0
@@ -147,6 +148,21 @@ class AbacusBeadCard extends AbacusElement {
           opacity: 0.9;
           filter: saturate(0.8);
         }
+        .bead-card--needs-input {
+          border: 2px solid var(--color-accent);
+          box-shadow: 0 0 0 3px var(--color-accent-glow);
+        }
+        .needs-input-badge {
+          font-size: 0.5625rem;
+          font-weight: 700;
+          text-transform: uppercase;
+          color: var(--color-on-accent);
+          background-color: var(--color-accent);
+          padding: 0.0625rem 0.3rem;
+          border-radius: var(--radius-sm);
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
         .bead-card--idle {
           opacity: 0.75;
         }
@@ -234,9 +250,10 @@ class AbacusBeadCard extends AbacusElement {
         }
       </style>
       <div class="card-wrapper">
-        <div class="bead-card${isArchived ? ' bead-card--archived' : ''}${isInProgress ? ' bead-card--in-progress' : ''}${waitingLabel ? ' bead-card--waiting' : ''}${idleDays ? ' bead-card--idle' : ''}">
+        <div class="bead-card${isArchived ? ' bead-card--archived' : ''}${isInProgress ? ' bead-card--in-progress' : ''}${isNeedsInput ? ' bead-card--needs-input' : `${waitingLabel ? ' bead-card--waiting' : ''}${idleDays ? ' bead-card--idle' : ''}`}">
           <div class="card-header">
             <span class="bead-title" title="${escapedTitle}">${escapedTitle}</span>
+            ${isNeedsInput ? '<span class="needs-input-badge" title="Waiting for your input">👋 Needs you</span>' : ''}
             ${idleDays ? `<span class="waiting-badge" title="In progress but not updated for ${idleDays} days">💤 ${idleDays}d</span>` : ''}
             ${waitingLabel ? `<span class="waiting-badge" title="Waiting on ${this.escapeHtml(waitingOn || 'a third party')}">⏳ ${this.escapeHtml(waitingOn || 'waiting')}</span>` : ''}
             ${isArchived ? '<span class="archived-badge">Archived</span>' : ''}

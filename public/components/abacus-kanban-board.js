@@ -1,4 +1,4 @@
-import { AbacusElement, getWaitingLabel } from './base.js';
+import { AbacusElement, getWaitingLabel, needsInput } from './base.js';
 
 // In-progress beads untouched for longer than this are shown as idle, not active WIP
 const IDLE_AFTER_DAYS = 3;
@@ -18,6 +18,7 @@ class AbacusKanbanBoard extends AbacusElement {
     this._projectId = null;
     this._cardPositions = new Map();
     this._collapsed = this._loadCollapsed();
+    this._onlyNeedsInput = false;
   }
 
   _loadCollapsed() {
@@ -134,7 +135,10 @@ class AbacusKanbanBoard extends AbacusElement {
       deferred: [],
       closed: []
     };
-    this._beads.forEach(bead => {
+    const beads = this._onlyNeedsInput ? this._beads.filter(b => needsInput(b.labels)) : this._beads;
+    // Beads waiting on the owner float to the top of every column (stable sort keeps the rest in order)
+    const ordered = [...beads].sort((a, b) => needsInput(b.labels) - needsInput(a.labels));
+    ordered.forEach(bead => {
       const status = bead.status || 'open';
       // Unknown statuses land in Open rather than vanishing from the board
       (groups[status] || groups.open).push(bead);
@@ -163,7 +167,10 @@ class AbacusKanbanBoard extends AbacusElement {
   _splitInProgress(beads) {
     const lanes = { active: [], idle: [], waiting: [] };
     beads.forEach(bead => {
-      if (getWaitingLabel(bead.labels)) {
+      if (needsInput(bead.labels)) {
+        // Stale because it's waiting on the owner, so keep it in their face rather than in Idle
+        lanes.active.push(bead);
+      } else if (getWaitingLabel(bead.labels)) {
         lanes.waiting.push(bead);
       } else if (this._idleDays(bead) > IDLE_AFTER_DAYS) {
         lanes.idle.push(bead);
@@ -214,6 +221,7 @@ class AbacusKanbanBoard extends AbacusElement {
     const isCollapsed = status => collapsible.has(status) && this._collapsed.has(status);
     const gridColumns = statuses.map(s => isCollapsed(s) ? '2.75rem' : 'minmax(0, 1fr)').join(' ');
     const lanes = this._splitInProgress(groups.in_progress);
+    const needsInputCount = this._beads.filter(b => needsInput(b.labels) && b.status !== 'closed').length;
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -223,6 +231,10 @@ class AbacusKanbanBoard extends AbacusElement {
           height: 100%;
         }
         .board-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--spacing-md);
           flex-shrink: 0;
           padding: 0 var(--spacing-xs);
           margin-bottom: var(--spacing-sm);
@@ -234,6 +246,22 @@ class AbacusKanbanBoard extends AbacusElement {
           gap: var(--spacing-md);
           flex: 1;
           min-height: 0;
+        }
+        .needs-input-pill {
+          font-size: 0.8125rem;
+          font-weight: 600;
+          padding: 0.25rem 0.75rem;
+          border-radius: 9999px;
+          border: 2px solid var(--color-accent);
+          background-color: transparent;
+          color: var(--color-accent);
+          cursor: pointer;
+          transition: all var(--transition-fast);
+        }
+        .needs-input-pill:hover,
+        .needs-input-pill[aria-pressed="true"] {
+          background-color: var(--color-accent);
+          color: var(--color-on-accent);
         }
         .lane-divider {
           display: flex;
@@ -276,6 +304,12 @@ class AbacusKanbanBoard extends AbacusElement {
       ${this._projectId ? `
         <div class="board-toolbar">
           <abacus-sort-dropdown project-id="${this.escapeHtml(this._projectId)}"></abacus-sort-dropdown>
+          ${needsInputCount > 0 || this._onlyNeedsInput ? `
+            <button class="needs-input-pill" aria-pressed="${this._onlyNeedsInput}"
+              title="${this._onlyNeedsInput ? 'Show all beads' : 'Show only beads waiting for your input'}">
+              👋 ${needsInputCount} need${needsInputCount === 1 ? 's' : ''} you${this._onlyNeedsInput ? ' · show all' : ''}
+            </button>
+          ` : ''}
         </div>
       ` : ''}
       <div class="kanban-columns">
@@ -289,6 +323,14 @@ class AbacusKanbanBoard extends AbacusElement {
         `).join('')}
       </div>
     `;
+
+    const pill = this.shadowRoot.querySelector('.needs-input-pill');
+    if (pill) {
+      pill.addEventListener('click', () => {
+        this._onlyNeedsInput = !this._onlyNeedsInput;
+        this.render();
+      });
+    }
 
     this.shadowRoot.querySelectorAll('abacus-kanban-column[collapsible]').forEach(column => {
       column.addEventListener('column-toggle', (e) => {

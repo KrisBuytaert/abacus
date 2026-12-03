@@ -311,6 +311,10 @@ function readBeadsFromJSONL(projectPath) {
     return lines.map(line => {
       try {
         const bead = JSON.parse(line);
+        // JSONL uses issue_type; SQLite rows alias it to type, which the UI reads
+        if (!bead.type && bead.issue_type) {
+          bead.type = bead.issue_type;
+        }
         // Normalize dependencies to match SQLite format
         // JSONL has { depends_on_id, type }, SQLite uses { target, type }
         if (bead.dependencies && Array.isArray(bead.dependencies)) {

@@ -43,6 +43,8 @@
   --color-type-task: #007bff;
   --color-type-epic: #6f42c1;
   --color-type-chore: #6c757d;
+  --color-type-decision: #e8590c;
+  --color-type-spike: #0d9488;
 
   /* Status colors */
   --color-status-open: #007bff;

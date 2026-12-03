@@ -77,6 +77,18 @@ export class AbacusElement extends HTMLElement {
   }
 }
 
+// Bead is blocked on the dashboard owner's input: shown prominently, never as idle
+export const NEEDS_INPUT_LABEL = 'needs-input';
+
+/**
+ * Whether a bead is flagged as needing the owner's input
+ * @param {Array} labels - Bead labels
+ * @returns {boolean}
+ */
+export function needsInput(labels) {
+  return (labels || []).includes(NEEDS_INPUT_LABEL);
+}
+
 /**
  * Find the waiting label on a bead: "waiting" or "waiting:<who>"
  * Waiting beads are started but parked on a third party, so they don't count as active WIP.

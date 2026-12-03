@@ -558,17 +558,17 @@ async function handleBeadUnarchive(event) {
 }
 
 /**
- * Add or remove a waiting label, then refresh the open detail modal with the new labels
+ * Add or remove a status-style label (waiting, needs-input), then refresh the open detail modal
  * @param {Object} detail - Event detail: beadId, projectId, label
- * @param {boolean} waiting - true to mark waiting, false to resume
+ * @param {boolean} add - true to add the label, false to remove it
  */
-async function setBeadWaiting(detail, waiting) {
+async function setBeadLabel(detail, add) {
   if (!state.currentProject) return;
 
   const { beadId, label } = detail;
   const projectId = resolveProjectId(detail);
   try {
-    const data = waiting
+    const data = add
       ? await api.addLabel(projectId, beadId, label)
       : await api.removeLabel(projectId, beadId, label);
 
@@ -578,17 +578,17 @@ async function setBeadWaiting(detail, waiting) {
       modal.setAttribute('bead', JSON.stringify({ ...current, labels: data.labels }));
     }
   } catch (error) {
-    console.error('Failed to update waiting label:', error);
-    showError(waiting ? 'Failed to mark bead as waiting' : 'Failed to clear waiting');
+    console.error(`Failed to update label ${label}:`, error);
+    showError(add ? `Failed to add label "${label}"` : `Failed to remove label "${label}"`);
   }
 }
 
-function handleBeadWaiting(event) {
-  return setBeadWaiting(event.detail, true);
+function handleBeadLabelAdd(event) {
+  return setBeadLabel(event.detail, true);
 }
 
-function handleBeadUnwaiting(event) {
-  return setBeadWaiting(event.detail, false);
+function handleBeadLabelRemove(event) {
+  return setBeadLabel(event.detail, false);
 }
 
 function handleToastDismiss() {
@@ -721,8 +721,10 @@ async function init() {
   document.addEventListener('archived-toggle', handleArchivedToggle);
   document.addEventListener('bead-archive', handleBeadArchive);
   document.addEventListener('bead-unarchive', handleBeadUnarchive);
-  document.addEventListener('bead-waiting', handleBeadWaiting);
-  document.addEventListener('bead-unwaiting', handleBeadUnwaiting);
+  document.addEventListener('bead-waiting', handleBeadLabelAdd);
+  document.addEventListener('bead-unwaiting', handleBeadLabelRemove);
+  document.addEventListener('bead-label-add', handleBeadLabelAdd);
+  document.addEventListener('bead-label-remove', handleBeadLabelRemove);
   document.addEventListener('toast-dismiss', handleToastDismiss);
   document.addEventListener('toast-undo', handleToastUndo);
 

@@ -1,5 +1,5 @@
 import { AbacusModal } from './abacus-modal.js';
-import { getWaitingLabel } from './base.js';
+import { getWaitingLabel, NEEDS_INPUT_LABEL } from './base.js';
 import './abacus-dependency-graph.js';
 
 class AbacusBeadDetailModal extends AbacusModal {
@@ -459,6 +459,8 @@ class AbacusBeadDetailModal extends AbacusModal {
         .type-task { background-color: var(--color-type-task); }
         .type-epic { background-color: var(--color-type-epic); }
         .type-chore { background-color: var(--color-type-chore); }
+        .type-decision { background-color: var(--color-type-decision); }
+        .type-spike { background-color: var(--color-type-spike); }
       </style>
       <div class="modal-body-layout">
         <div class="details-panel">
@@ -530,6 +532,7 @@ class AbacusBeadDetailModal extends AbacusModal {
     const buttonClass = isArchived ? 'unarchive-btn' : 'archive-btn';
     const waitingLabel = getWaitingLabel(this._bead.labels);
     const canWait = this._bead.status !== 'closed';
+    const needsInput = (this._bead.labels || []).includes(NEEDS_INPUT_LABEL);
 
     return `
       <style>
@@ -538,7 +541,7 @@ class AbacusBeadDetailModal extends AbacusModal {
           justify-content: flex-end;
           gap: var(--spacing-sm);
         }
-        .archive-btn, .unarchive-btn, .waiting-btn {
+        .archive-btn, .unarchive-btn, .waiting-btn, .needs-input-btn {
           padding: var(--spacing-xs) var(--spacing-md);
           border-radius: var(--radius-sm);
           font-size: 0.875rem;
@@ -555,6 +558,15 @@ class AbacusBeadDetailModal extends AbacusModal {
           background-color: var(--color-bg-secondary);
           color: var(--color-text-primary);
         }
+        .needs-input-btn {
+          background-color: var(--color-bg-tertiary);
+          color: var(--color-text-secondary);
+        }
+        .needs-input-btn--active {
+          background-color: var(--color-accent);
+          color: var(--color-on-accent);
+          border-color: var(--color-accent);
+        }
         .unarchive-btn {
           background-color: var(--color-accent);
           color: var(--color-on-accent);
@@ -565,6 +577,12 @@ class AbacusBeadDetailModal extends AbacusModal {
         }
       </style>
       <div class="modal-footer-content">
+        ${canWait ? `
+          <button class="needs-input-btn${needsInput ? ' needs-input-btn--active' : ''}" id="needs-input-action-btn"
+            title="${needsInput ? 'Clear once you have answered' : 'Flag that this bead is blocked on your input'}">
+            ${needsInput ? '✓ Answered' : '👋 Needs my input'}
+          </button>
+        ` : ''}
         ${canWait ? `
           <button class="waiting-btn" id="waiting-action-btn"
             title="${waitingLabel ? 'Back to active work' : 'Parked on a third party: not counted as active WIP'}">
@@ -610,6 +628,18 @@ class AbacusBeadDetailModal extends AbacusModal {
           beadId: this._bead.id,
           projectId: this._projectId,
           label: slug ? `waiting:${slug}` : 'waiting'
+        });
+      });
+    }
+
+    const needsInputBtn = this.shadowRoot.querySelector('#needs-input-action-btn');
+    if (needsInputBtn && this._bead) {
+      needsInputBtn.addEventListener('click', () => {
+        const has = (this._bead.labels || []).includes(NEEDS_INPUT_LABEL);
+        this.emit(has ? 'bead-label-remove' : 'bead-label-add', {
+          beadId: this._bead.id,
+          projectId: this._projectId,
+          label: NEEDS_INPUT_LABEL
         });
       });
     }

@@ -11,7 +11,7 @@ class AbacusTypeBadge extends AbacusElement {
 
   render() {
     const type = this.getAttribute('type') || 'task';
-    const validTypes = ['bug', 'feature', 'task', 'epic', 'chore'];
+    const validTypes = ['bug', 'feature', 'task', 'epic', 'chore', 'decision', 'spike'];
     const validType = validTypes.includes(type) ? type : 'task';
     
     this.shadowRoot.innerHTML = `
@@ -32,6 +32,8 @@ class AbacusTypeBadge extends AbacusElement {
         .task { background-color: var(--color-type-task); }
         .epic { background-color: var(--color-type-epic); }
         .chore { background-color: var(--color-type-chore); }
+        .decision { background-color: var(--color-type-decision); }
+        .spike { background-color: var(--color-type-spike); }
       </style>
       <span class="badge ${validType}">${validType}</span>
     `;
