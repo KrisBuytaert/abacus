@@ -5,7 +5,7 @@ import './abacus-avatar-badge.js';
 
 class AbacusBeadCard extends AbacusElement {
   static get observedAttributes() {
-    return ['bead-id', 'title', 'priority', 'type', 'assignee', 'labels', 'status', 'project-id', 'project-name'];
+    return ['bead-id', 'title', 'priority', 'type', 'assignee', 'labels', 'status', 'project-id', 'project-name', 'idle-days'];
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -41,7 +41,8 @@ class AbacusBeadCard extends AbacusElement {
     const isArchived = labels.includes('archived');
     const waitingLabel = getWaitingLabel(labels);
     const waitingOn = waitingLabel?.startsWith('waiting:') ? waitingLabel.slice('waiting:'.length) : '';
-    const isInProgress = status === 'in_progress' && !waitingLabel;
+    const idleDays = parseInt(this.getAttribute('idle-days') || '0');
+    const isInProgress = status === 'in_progress' && !waitingLabel && !idleDays;
 
     // Compact labels: show first 2 + "+N more" (archived and waiting have their own badges)
     const displayLabels = labels.filter(l => l !== 'archived' && l !== waitingLabel);
@@ -146,6 +147,12 @@ class AbacusBeadCard extends AbacusElement {
           opacity: 0.9;
           filter: saturate(0.8);
         }
+        .bead-card--idle {
+          opacity: 0.75;
+        }
+        .bead-card--idle:hover {
+          opacity: 1;
+        }
         .bead-card--waiting {
           border-style: dashed;
           opacity: 0.75;
@@ -227,9 +234,10 @@ class AbacusBeadCard extends AbacusElement {
         }
       </style>
       <div class="card-wrapper">
-        <div class="bead-card${isArchived ? ' bead-card--archived' : ''}${isInProgress ? ' bead-card--in-progress' : ''}${waitingLabel ? ' bead-card--waiting' : ''}">
+        <div class="bead-card${isArchived ? ' bead-card--archived' : ''}${isInProgress ? ' bead-card--in-progress' : ''}${waitingLabel ? ' bead-card--waiting' : ''}${idleDays ? ' bead-card--idle' : ''}">
           <div class="card-header">
             <span class="bead-title" title="${escapedTitle}">${escapedTitle}</span>
+            ${idleDays ? `<span class="waiting-badge" title="In progress but not updated for ${idleDays} days">💤 ${idleDays}d</span>` : ''}
             ${waitingLabel ? `<span class="waiting-badge" title="Waiting on ${this.escapeHtml(waitingOn || 'a third party')}">⏳ ${this.escapeHtml(waitingOn || 'waiting')}</span>` : ''}
             ${isArchived ? '<span class="archived-badge">Archived</span>' : ''}
           </div>

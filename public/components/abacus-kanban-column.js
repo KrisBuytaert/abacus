@@ -2,7 +2,7 @@ import { AbacusElement } from './base.js';
 
 class AbacusKanbanColumn extends AbacusElement {
   static get observedAttributes() {
-    return ['status', 'count', 'waiting-count', 'collapsible', 'collapsed'];
+    return ['status', 'count', 'waiting-count', 'idle-count', 'collapsible', 'collapsed'];
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -24,6 +24,7 @@ class AbacusKanbanColumn extends AbacusElement {
     const status = this.getAttribute('status') || 'open';
     const count = this.getAttribute('count') || '0';
     const waitingCount = parseInt(this.getAttribute('waiting-count') || '0');
+    const idleCount = parseInt(this.getAttribute('idle-count') || '0');
     const collapsible = this.hasAttribute('collapsible');
     const collapsed = collapsible && this.hasAttribute('collapsed');
     
@@ -120,7 +121,11 @@ class AbacusKanbanColumn extends AbacusElement {
            ${collapsible ? `role="button" tabindex="0" aria-expanded="${!collapsed}"` : ''}>
         <h3>${collapsible ? `<span class="toggle-icon">${collapsed ? '▸' : '▾'}</span>` : ''}${this._formatStatus(status)}</h3>
         <span class="bead-count">${count}</span>
-        ${waitingCount > 0 && !collapsed ? `<span class="waiting-count" title="Waiting on others, not counted as active WIP">${count - waitingCount} active · ${waitingCount} waiting</span>` : ''}
+        ${(waitingCount > 0 || idleCount > 0) && !collapsed ? `
+          <span class="waiting-count" title="Only active beads count as WIP: idle = no update in 3+ days, waiting = parked on a third party">
+            ${count - waitingCount - idleCount} active${idleCount ? ` · ${idleCount} idle` : ''}${waitingCount ? ` · ${waitingCount} waiting` : ''}
+          </span>
+        ` : ''}
       </div>
       <div class="column-cards">
         <slot></slot>

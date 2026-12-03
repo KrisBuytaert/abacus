@@ -1,4 +1,8 @@
 import { AbacusElement, getWaitingLabel } from './base.js';
+
+// In-progress beads untouched for longer than this are shown as idle, not active WIP
+const IDLE_AFTER_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
 import './abacus-kanban-column.js';
 import './abacus-bead-card.js';
 import './abacus-sort-dropdown.js';
@@ -146,7 +150,31 @@ class AbacusKanbanBoard extends AbacusElement {
     `;
   }
 
-  _renderCard(bead) {
+  _idleDays(bead) {
+    const updated = new Date(bead.updated_at || bead.created_at || 0).getTime();
+    return Math.floor((Date.now() - updated) / DAY_MS);
+  }
+
+  /**
+   * Split in-progress beads into active, idle (stale) and waiting (parked on a third party)
+   * @param {Array} beads - In-progress beads
+   * @returns {{active: Array, idle: Array, waiting: Array}}
+   */
+  _splitInProgress(beads) {
+    const lanes = { active: [], idle: [], waiting: [] };
+    beads.forEach(bead => {
+      if (getWaitingLabel(bead.labels)) {
+        lanes.waiting.push(bead);
+      } else if (this._idleDays(bead) > IDLE_AFTER_DAYS) {
+        lanes.idle.push(bead);
+      } else {
+        lanes.active.push(bead);
+      }
+    });
+    return lanes;
+  }
+
+  _renderCard(bead, idleDays = 0) {
     return `
       <abacus-bead-card
         bead-id="${this.escapeHtml(bead.id)}"
@@ -157,6 +185,7 @@ class AbacusKanbanBoard extends AbacusElement {
         ${bead.projectId ? `project-id="${this.escapeHtml(String(bead.projectId))}"` : ''}
         ${bead.projectName ? `project-name="${this.escapeHtml(bead.projectName)}"` : ''}
         ${bead.assignee ? `assignee="${this.escapeHtml(bead.assignee)}"` : ''}
+        ${idleDays ? `idle-days="${idleDays}"` : ''}
         labels='${JSON.stringify(bead.labels || [])}'>
       </abacus-bead-card>
     `;
@@ -166,14 +195,14 @@ class AbacusKanbanBoard extends AbacusElement {
     if (status !== 'in_progress') {
       return beads.map(bead => this._renderCard(bead)).join('');
     }
-    // Active work first, then beads parked on third parties in their own lane
-    const active = beads.filter(b => !getWaitingLabel(b.labels));
-    const waiting = beads.filter(b => getWaitingLabel(b.labels));
+    // Active work first, then stale beads, then beads parked on third parties
+    const { active, idle, waiting } = this._splitInProgress(beads);
+    const lane = (title, laneBeads, render) => laneBeads.length === 0 ? '' :
+      `<div class="lane-divider"><span>${title} · ${laneBeads.length}</span></div>` +
+      laneBeads.map(render).join('');
     return active.map(bead => this._renderCard(bead)).join('') +
-      (waiting.length > 0
-        ? `<div class="waiting-divider"><span>⏳ Waiting · ${waiting.length}</span></div>` +
-          waiting.map(bead => this._renderCard(bead)).join('')
-        : '');
+      lane('💤 Idle', idle, bead => this._renderCard(bead, this._idleDays(bead))) +
+      lane('⏳ Waiting', waiting, bead => this._renderCard(bead));
   }
 
   render() {
@@ -184,7 +213,7 @@ class AbacusKanbanBoard extends AbacusElement {
     const collapsible = new Set(['deferred']);
     const isCollapsed = status => collapsible.has(status) && this._collapsed.has(status);
     const gridColumns = statuses.map(s => isCollapsed(s) ? '2.75rem' : 'minmax(0, 1fr)').join(' ');
-    const waitingCount = groups.in_progress.filter(b => getWaitingLabel(b.labels)).length;
+    const lanes = this._splitInProgress(groups.in_progress);
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -206,7 +235,7 @@ class AbacusKanbanBoard extends AbacusElement {
           flex: 1;
           min-height: 0;
         }
-        .waiting-divider {
+        .lane-divider {
           display: flex;
           align-items: center;
           gap: var(--spacing-sm);
@@ -217,8 +246,8 @@ class AbacusKanbanBoard extends AbacusElement {
           letter-spacing: 0.05em;
           color: var(--color-text-muted);
         }
-        .waiting-divider::before,
-        .waiting-divider::after {
+        .lane-divider::before,
+        .lane-divider::after {
           content: '';
           flex: 1;
           border-top: 1px dashed var(--color-border);
@@ -252,7 +281,7 @@ class AbacusKanbanBoard extends AbacusElement {
       <div class="kanban-columns">
         ${statuses.map(status => `
           <abacus-kanban-column status="${status}" count="${groups[status].length}"
-            ${status === 'in_progress' ? `waiting-count="${waitingCount}"` : ''}
+            ${status === 'in_progress' ? `waiting-count="${lanes.waiting.length}" idle-count="${lanes.idle.length}"` : ''}
             ${collapsible.has(status) ? 'collapsible' : ''}
             ${isCollapsed(status) ? 'collapsed' : ''}>
             ${isLoading ? this._renderSkeletonCards() : isCollapsed(status) ? '' : this._renderColumnCards(status, groups[status])}
