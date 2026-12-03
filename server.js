@@ -9,6 +9,11 @@ const path = require('path');
 const url = require('url');
 const chokidar = require('chokidar');
 const Database = require('better-sqlite3');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+
+const execFileAsync = promisify(execFile);
+const BD_BIN = process.env.BD_BIN || 'bd';
 
 // ============================================
 // CLI Argument Parsing
@@ -650,6 +655,49 @@ function removeLabelFromBeadSQLite(projectPath, beadId, label) {
 }
 
 /**
+ * Add or remove a label through the bd CLI, for projects without a beads.db
+ * (bd >= 1.x stores beads in Dolt and only exports issues.jsonl for viewers).
+ * Re-exports issues.jsonl right away instead of waiting for bd's auto-export interval.
+ * @param {string} projectPath - Path to the project
+ * @param {string} beadId - ID of the bead
+ * @param {string} label - Label to add or remove
+ * @param {'add'|'remove'} action - Label operation
+ * @returns {Promise<Object>} - Result with labels array or error
+ */
+async function updateLabelWithBd(projectPath, beadId, label, action) {
+  // Arguments go straight to bd (no shell); still refuse anything that could parse as a flag
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(beadId) || label.startsWith('-')) {
+    return { error: 'Invalid bead ID or label', status: 400 };
+  }
+
+  try {
+    await execFileAsync(BD_BIN, ['label', action, beadId, label], { cwd: projectPath, timeout: 15000 });
+    await execFileAsync(BD_BIN, ['export', '-o', path.join('.beads', 'issues.jsonl')], { cwd: projectPath, timeout: 30000 });
+  } catch (error) {
+    console.error(`Error running bd label ${action}:`, error.stderr || error.message);
+    if (error.code === 'ENOENT') {
+      return { error: `bd CLI not found (set BD_BIN to its path)`, status: 500 };
+    }
+    return { error: `bd label ${action} failed: ${(error.stderr || error.message).trim()}`, status: 500 };
+  }
+
+  const bead = readBeadsFromJSONL(projectPath).find(b => b.id === beadId);
+  if (!bead) {
+    return { error: 'Bead not found', status: 404 };
+  }
+  return { labels: bead.labels || [] };
+}
+
+/**
+ * Whether a project keeps its beads in a local SQLite database
+ * @param {string} projectPath - Path to the project
+ * @returns {boolean}
+ */
+function hasSQLiteDb(projectPath) {
+  return fs.existsSync(path.join(projectPath, '.beads', 'beads.db'));
+}
+
+/**
  * Get comments for a bead from SQLite database
  * @param {string} projectPath - Path to the project
  * @param {string} beadId - ID of the bead
@@ -1100,7 +1148,9 @@ const apiRoutes = {
 
     const trimmedLabel = label.trim();
 
-    const result = addLabelToBeadSQLite(project.path, beadId, trimmedLabel);
+    const result = hasSQLiteDb(project.path)
+      ? addLabelToBeadSQLite(project.path, beadId, trimmedLabel)
+      : await updateLabelWithBd(project.path, beadId, trimmedLabel, 'add');
 
     if (result.error) {
       return result;
@@ -1113,7 +1163,7 @@ const apiRoutes = {
   },
 
   // DELETE /api/projects/:id/beads/:beadId/labels/:labelName - Remove a label from a bead
-  'DELETE /api/projects/:id/beads/:beadId/labels/:labelName': (req, pathParts) => {
+  'DELETE /api/projects/:id/beads/:beadId/labels/:labelName': async (req, pathParts) => {
     const projectId = pathParts[3];
     const beadId = pathParts[5];
     const labelName = decodeURIComponent(pathParts[7]);
@@ -1127,7 +1177,9 @@ const apiRoutes = {
       return { error: 'Label name is required', status: 400 };
     }
 
-    const result = removeLabelFromBeadSQLite(project.path, beadId, labelName);
+    const result = hasSQLiteDb(project.path)
+      ? removeLabelFromBeadSQLite(project.path, beadId, labelName)
+      : await updateLabelWithBd(project.path, beadId, labelName, 'remove');
 
     if (result.error) {
       return result;
