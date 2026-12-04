@@ -89,7 +89,7 @@ function findBead(beadId, projectId) {
 const typeOrder = { bug: 0, feature: 1, task: 2, epic: 3, chore: 4 };
 
 const sortComparators = {
-  priority: (a, b) => (a.priority || 2) - (b.priority || 2),
+  priority: (a, b) => (a.priority ?? 2) - (b.priority ?? 2),
   newest: (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0),
   oldest: (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0),
   updated: (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0),

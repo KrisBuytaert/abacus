@@ -3,6 +3,10 @@ import { AbacusElement, getWaitingLabel, needsInput } from './base.js';
 // In-progress beads untouched for longer than this are shown as idle, not active WIP
 const IDLE_AFTER_DAYS = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// How many ready, highest-priority open beads to pull to the top of Open
+const UP_NEXT_COUNT = 5;
+// Closed is a "recently done" list, not an archive
+const RECENT_CLOSED_COUNT = 10;
 import './abacus-kanban-column.js';
 import './abacus-bead-card.js';
 import './abacus-sort-dropdown.js';
@@ -181,6 +185,38 @@ class AbacusKanbanBoard extends AbacusElement {
     return lanes;
   }
 
+  /**
+   * Whether an open bead can be picked up: not an epic and no unfinished blocking dependency
+   * @param {Object} bead - Open bead
+   * @param {Map} statusByKey - "projectId:beadId" -> status, for every bead on the board
+   * @returns {boolean}
+   */
+  _isReady(bead, statusByKey) {
+    if (bead.type === 'epic') return false;
+    return !(bead.dependencies || []).some(dep => {
+      if (dep.type !== 'blocks') return false;
+      const status = statusByKey.get(`${bead.projectId || ''}:${dep.target}`);
+      // Blockers outside this board are unknown, so they don't hold the bead back
+      return status !== undefined && status !== 'closed';
+    });
+  }
+
+  /**
+   * Split open beads into the few to pull next (ready, highest priority, oldest first) and the backlog
+   * @param {Array} beads - Open beads
+   * @returns {{upNext: Array, backlog: Array}}
+   */
+  _splitOpen(beads) {
+    const statusByKey = new Map(this._beads.map(b => [`${b.projectId || ''}:${b.id}`, b.status]));
+    const upNext = beads
+      .filter(bead => this._isReady(bead, statusByKey))
+      .sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2) ||
+        new Date(a.created_at || 0) - new Date(b.created_at || 0))
+      .slice(0, UP_NEXT_COUNT);
+    const picked = new Set(upNext);
+    return { upNext, backlog: beads.filter(bead => !picked.has(bead)) };
+  }
+
   _renderCard(bead, idleDays = 0) {
     return `
       <abacus-bead-card
@@ -199,14 +235,28 @@ class AbacusKanbanBoard extends AbacusElement {
   }
 
   _renderColumnCards(status, beads) {
+    const lane = (title, laneBeads, render, extraClass = '') => laneBeads.length === 0 ? '' :
+      `<div class="lane-divider${extraClass}"><span>${title} · ${laneBeads.length}</span></div>` +
+      laneBeads.map(render).join('');
+    if (status === 'open') {
+      // Pull from the top: the highest-priority beads that nothing is blocking, then the rest as sorted
+      const { upNext, backlog } = this._splitOpen(beads);
+      return lane('⭐ Up next', upNext, bead => this._renderCard(bead), ' lane-divider--first') +
+        lane('Backlog', backlog, bead => this._renderCard(bead));
+    }
+    if (status === 'closed') {
+      const recent = [...beads]
+        .sort((a, b) => new Date(b.closed_at || b.updated_at || 0) - new Date(a.closed_at || a.updated_at || 0))
+        .slice(0, RECENT_CLOSED_COUNT);
+      const older = beads.length - recent.length;
+      return recent.map(bead => this._renderCard(bead)).join('') +
+        (older > 0 ? `<div class="lane-divider"><span>${older} older not shown</span></div>` : '');
+    }
     if (status !== 'in_progress') {
       return beads.map(bead => this._renderCard(bead)).join('');
     }
     // Active work first, then stale beads, then beads parked on third parties
     const { active, idle, waiting } = this._splitInProgress(beads);
-    const lane = (title, laneBeads, render) => laneBeads.length === 0 ? '' :
-      `<div class="lane-divider"><span>${title} · ${laneBeads.length}</span></div>` +
-      laneBeads.map(render).join('');
     return active.map(bead => this._renderCard(bead)).join('') +
       lane('💤 Idle', idle, bead => this._renderCard(bead, this._idleDays(bead))) +
       lane('⏳ Waiting', waiting, bead => this._renderCard(bead));
@@ -273,6 +323,9 @@ class AbacusKanbanBoard extends AbacusElement {
           text-transform: uppercase;
           letter-spacing: 0.05em;
           color: var(--color-text-muted);
+        }
+        .lane-divider--first {
+          margin-top: 0;
         }
         .lane-divider::before,
         .lane-divider::after {
